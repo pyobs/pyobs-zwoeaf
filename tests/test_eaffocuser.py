@@ -126,3 +126,40 @@ async def test_set_focus_offset() -> None:
 
     assert focuser._focus_offset == 0.25
     focuser.set_focus.assert_awaited_once_with(1.0)
+
+
+@pytest.mark.asyncio
+async def test_fits_header_names_are_configurable() -> None:
+    focuser = EAFFocuser(
+        focus_header="CAMFOC",
+        focus_offset_header="CAMFOCOF",
+        temperature_header="CAMFTEMP",
+        backlash_header="CAMFBLSH",
+        backlash=60,
+    )
+    focuser._temperature = 18.5
+
+    hdr = await focuser.get_fits_header_before()
+
+    assert hdr["CAMFTEMP"].value == 18.5
+    assert hdr["CAMFBLSH"].value == 60
+    assert "FOC-TEMP" not in hdr and "FOC-BLSH" not in hdr
+
+
+@pytest.mark.asyncio
+async def test_fits_header_default_names() -> None:
+    focuser = EAFFocuser(backlash=60)
+    focuser._temperature = 18.5
+
+    hdr = await focuser.get_fits_header_before()
+
+    assert hdr["FOC-TEMP"].value == 18.5
+    assert hdr["FOC-BLSH"].value == 60
+
+
+def test_focus_header_names_reach_the_mixin() -> None:
+    """Needs a pyobs-core whose FocuserHeaderMixin takes focus_header/focus_offset_header."""
+    focuser = EAFFocuser(focus_header="CAMFOC", focus_offset_header="CAMFOCOF")
+
+    assert focuser._focus_header == "CAMFOC"
+    assert focuser._focus_offset_header == "CAMFOCOF"

@@ -50,6 +50,14 @@ class EAFFocuser(
             from the zero position. Keep it a bit away from the mechanical stop (default: 0).
         max_focus: Highest focus position in mm (including offset) that set_focus accepts. Keep it
             a bit away from the mechanical stop (default: max_steps * step_to_mm).
+        temperature_header: FITS keyword for the focuser temperature (default: FOC-TEMP).
+        backlash_header: FITS keyword for the backlash compensation (default: FOC-BLSH).
+        focus_header: FITS keyword for the focus value, see FocuserHeaderMixin (default: FOCUS).
+        focus_offset_header: FITS keyword for the focus offset, see FocuserHeaderMixin (default:
+            FOCOFF).
+
+    The FITS keywords can be renamed so that a camera-side EAF does not overwrite the keywords of
+    the telescope focus in the same image.
     """
 
     __module__ = "pyobs_zwoeaf"
@@ -64,6 +72,8 @@ class EAFFocuser(
         step_to_mm: float = 0.004,
         min_focus: float | None = None,
         max_focus: float | None = None,
+        temperature_header: str = "FOC-TEMP",
+        backlash_header: str = "FOC-BLSH",
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -76,6 +86,8 @@ class EAFFocuser(
         self._step_to_mm = step_to_mm
         self._min_focus = 0.0 if min_focus is None else min_focus
         self._max_focus = max_steps * step_to_mm if max_focus is None else max_focus
+        self._temperature_header = temperature_header
+        self._backlash_header = backlash_header
         self._eaf: Any | None = None
         self._focus_setpoint = 0.0
         self._focus_offset = 0.0
@@ -282,10 +294,8 @@ class EAFFocuser(
         """Returns FITS header for the current status of this module."""
         hdr = await super().get_fits_header_before(namespaces, **kwargs)
 
-        hdr["FOC-TEMP"] = FitsHeaderEntry(self._temperature, "Focuser temperature [C]")
-        hdr["FOC-BLSH"] = FitsHeaderEntry(
-            self._backlash, "Focuser backlash compensation [steps]"
-        )
+        hdr[self._temperature_header] = FitsHeaderEntry(self._temperature, "Focuser temperature [C]")
+        hdr[self._backlash_header] = FitsHeaderEntry(self._backlash, "Focuser backlash compensation [steps]")
 
         return hdr
 
