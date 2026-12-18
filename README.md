@@ -65,6 +65,7 @@ focuser:
   direction: true       # motor direction (true = left rotation)
   sound: true           # beep when motion starts
   step_to_mm: 0.004     # mm of travel per motor step, measure it for your mechanics
+  focus_zero_mm: 0      # focus in mm at step 0, shifts the mm scale (focus = steps * step_to_mm - focus_zero_mm)
   min_focus: 0          # lowest focus in mm accepted by set_focus, keep it clear of the stop
   max_focus: 52.4       # highest focus in mm accepted by set_focus (default: max_steps * step_to_mm)
   # FITS keyword names, change them if another focuser writes the same keywords

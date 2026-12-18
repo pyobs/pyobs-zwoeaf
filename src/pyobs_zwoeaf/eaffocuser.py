@@ -46,10 +46,13 @@ class EAFFocuser(
         step_to_mm: Travel of the driven part per motor step in mm, used to convert between the
             focus in mm and motor steps. Depends on the mechanics the EAF drives, so it has to be
             measured for each setup (default: 0.004, i.e. 2500 steps per cm).
-        min_focus: Lowest focus position in mm (including offset) that set_focus accepts, measured
-            from the zero position. Keep it a bit away from the mechanical stop (default: 0).
+        focus_zero_mm: Focus in mm at step 0, i.e. the focus scale is shifted so that focus =
+            steps * step_to_mm - focus_zero_mm. Use it to make the module's mm match a scale on the
+            focuser whose origin is not the retracted stop (default: 0).
+        min_focus: Lowest focus position in mm (including offset) that set_focus accepts. Keep it
+            a bit away from the mechanical stop (default: the focus at step 0).
         max_focus: Highest focus position in mm (including offset) that set_focus accepts. Keep it
-            a bit away from the mechanical stop (default: max_steps * step_to_mm).
+            a bit away from the mechanical stop (default: the focus at max_steps).
         temperature_header: FITS keyword for the focuser temperature (default: FOC-TEMP).
         backlash_header: FITS keyword for the backlash compensation (default: FOC-BLSH).
         focus_header: FITS keyword for the focus value, see FocuserHeaderMixin (default: FOCUS).
@@ -70,6 +73,7 @@ class EAFFocuser(
         direction: bool = True,
         sound: bool = True,
         step_to_mm: float = 0.004,
+        focus_zero_mm: float = 0.0,
         min_focus: float | None = None,
         max_focus: float | None = None,
         temperature_header: str = "FOC-TEMP",
@@ -84,8 +88,9 @@ class EAFFocuser(
         self._direction = direction
         self._sound = sound
         self._step_to_mm = step_to_mm
-        self._min_focus = 0.0 if min_focus is None else min_focus
-        self._max_focus = max_steps * step_to_mm if max_focus is None else max_focus
+        self._focus_zero_mm = focus_zero_mm
+        self._min_focus = -focus_zero_mm if min_focus is None else min_focus
+        self._max_focus = max_steps * step_to_mm - focus_zero_mm if max_focus is None else max_focus
         self._temperature_header = temperature_header
         self._backlash_header = backlash_header
         self._eaf: Any | None = None
@@ -159,7 +164,7 @@ class EAFFocuser(
         await MotionStatusMixin.open(self)
         await self._change_motion_status(MotionStatus.IDLE)
 
-        self._focus_setpoint = position * self._step_to_mm
+        self._focus_setpoint = position * self._step_to_mm - self._focus_zero_mm
         await self.comm.set_state(
             IFocuser,
             FocuserState(focus=self._focus_setpoint, focus_offset=self._focus_offset),
@@ -216,7 +221,7 @@ class EAFFocuser(
                 f"Focus {total_mm:.4f} mm (incl. offset) is outside of the allowed range "
                 f"{self._min_focus:.4f} to {self._max_focus:.4f} mm."
             )
-        step = int(total_mm / self._step_to_mm)
+        step = round((total_mm + self._focus_zero_mm) / self._step_to_mm)
         log.info(
             "Moving EAF to %.4f mm (offset %.4f mm, step %d)...",
             focus,

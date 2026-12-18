@@ -88,7 +88,7 @@ async def test_set_focus_computes_steps() -> None:
 
     await focuser.set_focus(0.5)
 
-    focuser._eaf.move.assert_called_once_with(int(0.5 / focuser._step_to_mm))
+    focuser._eaf.move.assert_called_once_with(round(0.5 / focuser._step_to_mm))
     assert focuser._focus_setpoint == 0.5
 
 
@@ -163,3 +163,41 @@ def test_focus_header_names_reach_the_mixin() -> None:
 
     assert focuser._focus_header == "CAMFOC"
     assert focuser._focus_offset_header == "CAMFOCOF"
+
+
+def test_default_range_follows_focus_zero() -> None:
+    focuser = EAFFocuser(max_steps=13300, focus_zero_mm=4.0)
+
+    assert focuser._min_focus == -4.0
+    assert focuser._max_focus == pytest.approx(13300 * 0.004 - 4.0)
+
+
+@pytest.mark.asyncio
+async def test_set_focus_with_focus_zero_maps_scale_to_steps() -> None:
+    focuser = EAFFocuser(focus_zero_mm=4.0)
+    focuser._eaf = MagicMock()
+    focuser._eaf.move = MagicMock(return_value=True)
+    focuser._eaf.isMoving = MagicMock(return_value=False)
+
+    async def fake_run_blocking(func, timeout: float = 5.0) -> bool:
+        func()
+        return True
+
+    focuser._run_blocking = fake_run_blocking  # type: ignore[method-assign]
+
+    await focuser.set_focus(20.0)
+
+    focuser._eaf.move.assert_called_once_with(6000)
+    assert focuser._focus_setpoint == 20.0
+
+
+@pytest.mark.asyncio
+async def test_set_focus_range_is_in_scale_mm() -> None:
+    focuser = EAFFocuser(focus_zero_mm=4.0, min_focus=-2.0, max_focus=48.4)
+    focuser._eaf = MagicMock()
+
+    for focus in (-2.1, 48.5):
+        with pytest.raises(exc.InvalidArgumentError):
+            await focuser.set_focus(focus)
+
+    focuser._eaf.move.assert_not_called()
