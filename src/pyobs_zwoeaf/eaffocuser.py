@@ -22,8 +22,6 @@ from pyobs.utils.enums import MotionStatus
 
 log = logging.getLogger(__name__)
 
-_STEP_TO_MM = 0.00242105263
-
 # the ZWO EAF SDK's calls are blocking and are made directly on the event loop thread (see
 # _run_blocking). If the focuser has gone unresponsive, they can hang indefinitely, so they're
 # bounded with a timeout rather than let a single dead connection freeze the whole module.
@@ -42,7 +40,13 @@ class EAFFocuser(
     ITemperatures,
     IFitsHeaderBefore,
 ):
-    """A pyobs module for the ZWO EAF electronic auto focuser."""
+    """A pyobs module for the ZWO EAF electronic auto focuser.
+
+    Args:
+        step_to_mm: Travel of the driven part per motor step in mm, used to convert between the
+            focus in mm and motor steps. Depends on the mechanics the EAF drives, so it has to be
+            measured for each setup (default: 0.004, i.e. 2500 steps per cm).
+    """
 
     __module__ = "pyobs_zwoeaf"
 
@@ -53,6 +57,7 @@ class EAFFocuser(
         backlash: int = 0,
         direction: bool = True,
         sound: bool = True,
+        step_to_mm: float = 0.004,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -62,6 +67,7 @@ class EAFFocuser(
         self._backlash = backlash
         self._direction = direction
         self._sound = sound
+        self._step_to_mm = step_to_mm
         self._eaf: Any | None = None
         self._focus_setpoint = 0.0
         self._focus_offset = 0.0
@@ -133,7 +139,7 @@ class EAFFocuser(
         await MotionStatusMixin.open(self)
         await self._change_motion_status(MotionStatus.IDLE)
 
-        self._focus_setpoint = position * _STEP_TO_MM
+        self._focus_setpoint = position * self._step_to_mm
         await self.comm.set_state(
             IFocuser,
             FocuserState(focus=self._focus_setpoint, focus_offset=self._focus_offset),
@@ -184,7 +190,7 @@ class EAFFocuser(
         eaf = self._eaf
 
         total_mm = focus + self._focus_offset
-        step = int(total_mm / _STEP_TO_MM)
+        step = int(total_mm / self._step_to_mm)
         log.info(
             "Moving EAF to %.4f mm (offset %.4f mm, step %d)...",
             focus,

@@ -12,7 +12,6 @@ import pytest
 from pyobs.utils.enums import MotionStatus
 
 from pyobs_zwoeaf import EAFFocuser
-from pyobs_zwoeaf.eaffocuser import _STEP_TO_MM
 
 
 def test_constructor_threads_kwargs_cooperatively() -> None:
@@ -88,7 +87,7 @@ async def test_set_focus_computes_steps() -> None:
 
     await focuser.set_focus(0.5)
 
-    focuser._eaf.move.assert_called_once_with(int(0.5 / _STEP_TO_MM))
+    focuser._eaf.move.assert_called_once_with(int(0.5 / focuser._step_to_mm))
     assert focuser._focus_setpoint == 0.5
 
 
