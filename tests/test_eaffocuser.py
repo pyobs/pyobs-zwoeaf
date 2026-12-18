@@ -8,6 +8,7 @@ import asyncio
 import threading
 from unittest.mock import AsyncMock, MagicMock
 
+import pyobs.utils.exceptions as exc
 import pytest
 from pyobs.utils.enums import MotionStatus
 
@@ -89,6 +90,30 @@ async def test_set_focus_computes_steps() -> None:
 
     focuser._eaf.move.assert_called_once_with(int(0.5 / focuser._step_to_mm))
     assert focuser._focus_setpoint == 0.5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("focus", [1.9, 52.5, -1.0])
+async def test_set_focus_outside_range_is_rejected(focus: float) -> None:
+    focuser = EAFFocuser(min_focus=2.0, max_focus=52.4)
+    focuser._eaf = MagicMock()
+
+    with pytest.raises(exc.InvalidArgumentError):
+        await focuser.set_focus(focus)
+
+    focuser._eaf.move.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_set_focus_range_includes_offset() -> None:
+    focuser = EAFFocuser(min_focus=2.0, max_focus=52.4)
+    focuser._eaf = MagicMock()
+    focuser._focus_offset = 1.0
+
+    with pytest.raises(exc.InvalidArgumentError):
+        await focuser.set_focus(51.5)
+
+    focuser._eaf.move.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -46,6 +46,10 @@ class EAFFocuser(
         step_to_mm: Travel of the driven part per motor step in mm, used to convert between the
             focus in mm and motor steps. Depends on the mechanics the EAF drives, so it has to be
             measured for each setup (default: 0.004, i.e. 2500 steps per cm).
+        min_focus: Lowest focus position in mm (including offset) that set_focus accepts, measured
+            from the zero position. Keep it a bit away from the mechanical stop (default: 0).
+        max_focus: Highest focus position in mm (including offset) that set_focus accepts. Keep it
+            a bit away from the mechanical stop (default: max_steps * step_to_mm).
     """
 
     __module__ = "pyobs_zwoeaf"
@@ -58,6 +62,8 @@ class EAFFocuser(
         direction: bool = True,
         sound: bool = True,
         step_to_mm: float = 0.004,
+        min_focus: float | None = None,
+        max_focus: float | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -68,6 +74,8 @@ class EAFFocuser(
         self._direction = direction
         self._sound = sound
         self._step_to_mm = step_to_mm
+        self._min_focus = 0.0 if min_focus is None else min_focus
+        self._max_focus = max_steps * step_to_mm if max_focus is None else max_focus
         self._eaf: Any | None = None
         self._focus_setpoint = 0.0
         self._focus_offset = 0.0
@@ -183,6 +191,7 @@ class EAFFocuser(
             focus: New focus position in mm.
 
         Raises:
+            InvalidArgumentError: If the position is outside of the allowed focus range.
             MoveError: If focuser cannot be moved.
         """
         if self._eaf is None:
@@ -190,6 +199,11 @@ class EAFFocuser(
         eaf = self._eaf
 
         total_mm = focus + self._focus_offset
+        if not self._min_focus <= total_mm <= self._max_focus:
+            raise exc.InvalidArgumentError(
+                f"Focus {total_mm:.4f} mm (incl. offset) is outside of the allowed range "
+                f"{self._min_focus:.4f} to {self._max_focus:.4f} mm."
+            )
         step = int(total_mm / self._step_to_mm)
         log.info(
             "Moving EAF to %.4f mm (offset %.4f mm, step %d)...",
