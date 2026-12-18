@@ -27,6 +27,9 @@ log = logging.getLogger(__name__)
 # bounded with a timeout rather than let a single dead connection freeze the whole module.
 _SDK_CALL_TIMEOUT = 5.0
 
+# how often the position is published while the focuser is moving, in seconds
+_POSITION_PUBLISH_INTERVAL = 0.5
+
 # set_focus()'s move-and-wait-until-done sequence legitimately takes longer than the other SDK
 # calls above, so it gets its own, more generous timeout.
 _MOVE_TIMEOUT = 60.0
@@ -232,18 +235,30 @@ class EAFFocuser(
         await self._change_motion_status(MotionStatus.SLEWING)
 
         result: list[bool] = []
+        position: list[int] = []  # latest step reading, written by the worker thread
 
         def _move() -> None:
             if not eaf.move(step):
                 result.append(False)
                 return
             # run the whole "move, then poll until done" sequence as a single blocking call, so
-            # only one thread gets spawned per move rather than one per 0.5s poll (see _run_blocking)
+            # only one thread gets spawned per move rather than one per 0.5s poll (see _run_blocking).
+            # All SDK calls stay in this thread, the event loop only reads the last position.
             while eaf.isMoving():
+                position[:] = [eaf.getPosition()]
                 time.sleep(0.1)
             result.append(True)
 
-        if not await self._run_blocking(_move, timeout=_MOVE_TIMEOUT):
+        # publish the position while moving, so clients can follow the move
+        move_task = asyncio.ensure_future(self._run_blocking(_move, timeout=_MOVE_TIMEOUT))
+        last_published: int | None = None
+        while not move_task.done():
+            await asyncio.wait({move_task}, timeout=_POSITION_PUBLISH_INTERVAL)
+            if not move_task.done() and position and position[0] != last_published:
+                last_published = position[0]
+                await self._publish_position(last_published)
+
+        if not move_task.result():
             await self._change_motion_status(MotionStatus.ERROR)
             raise exc.MoveError(f"Timed out moving EAF motor after {_MOVE_TIMEOUT}s.")
         if not result[0]:
@@ -256,6 +271,11 @@ class EAFFocuser(
             IFocuser,
             FocuserState(focus=self._focus_setpoint, focus_offset=self._focus_offset),
         )
+
+    async def _publish_position(self, steps: int) -> None:
+        """Publish the focus for the given motor position, while the focuser is still moving."""
+        focus = steps * self._step_to_mm - self._focus_zero_mm - self._focus_offset
+        await self.comm.set_state(IFocuser, FocuserState(focus=focus, focus_offset=self._focus_offset))
 
     async def set_focus_offset(self, offset: float, **kwargs: Any) -> None:
         """Set focus offset and re-apply.
