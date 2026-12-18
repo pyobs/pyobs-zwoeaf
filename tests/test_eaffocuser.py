@@ -6,10 +6,11 @@ The native EAF SDK (self._eaf) is mocked out.
 
 import asyncio
 import threading
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pyobs.utils.exceptions as exc
 import pytest
+from pyobs.interfaces import IFocuser
 from pyobs.utils.enums import MotionStatus
 
 from pyobs_zwoeaf import EAFFocuser
@@ -201,3 +202,23 @@ async def test_set_focus_range_is_in_scale_mm() -> None:
             await focuser.set_focus(focus)
 
     focuser._eaf.move.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_set_focus_publishes_positions_while_moving(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("pyobs_zwoeaf.eaffocuser._POSITION_PUBLISH_INTERVAL", 0.05)
+    focuser = EAFFocuser(focus_zero_mm=4.0)
+    focuser._eaf = MagicMock()
+    focuser._eaf.move = MagicMock(return_value=True)
+    focuser._eaf.isMoving = MagicMock(side_effect=[True] * 6 + [False])
+    steps = iter(range(1000, 7000, 1000))
+    focuser._eaf.getPosition = MagicMock(side_effect=lambda: next(steps))
+
+    with patch.object(focuser.comm, "set_state", new=AsyncMock()) as set_state:
+        await focuser.set_focus(20.0)
+
+    focus_values = [call.args[1].focus for call in set_state.call_args_list if call.args[0] is IFocuser]
+    # at least one intermediate value, strictly between start and target, and the final target last
+    assert len(focus_values) >= 2
+    assert any(0.0 < v < 20.0 for v in focus_values[:-1])
+    assert focus_values[-1] == 20.0
