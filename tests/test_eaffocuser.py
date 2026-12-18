@@ -8,11 +8,11 @@ import asyncio
 import threading
 from unittest.mock import AsyncMock, MagicMock
 
+import pyobs.utils.exceptions as exc
 import pytest
 from pyobs.utils.enums import MotionStatus
 
 from pyobs_zwoeaf import EAFFocuser
-from pyobs_zwoeaf.eaffocuser import _STEP_TO_MM
 
 
 def test_constructor_threads_kwargs_cooperatively() -> None:
@@ -88,8 +88,32 @@ async def test_set_focus_computes_steps() -> None:
 
     await focuser.set_focus(0.5)
 
-    focuser._eaf.move.assert_called_once_with(int(0.5 / _STEP_TO_MM))
+    focuser._eaf.move.assert_called_once_with(int(0.5 / focuser._step_to_mm))
     assert focuser._focus_setpoint == 0.5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("focus", [1.9, 52.5, -1.0])
+async def test_set_focus_outside_range_is_rejected(focus: float) -> None:
+    focuser = EAFFocuser(min_focus=2.0, max_focus=52.4)
+    focuser._eaf = MagicMock()
+
+    with pytest.raises(exc.InvalidArgumentError):
+        await focuser.set_focus(focus)
+
+    focuser._eaf.move.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_set_focus_range_includes_offset() -> None:
+    focuser = EAFFocuser(min_focus=2.0, max_focus=52.4)
+    focuser._eaf = MagicMock()
+    focuser._focus_offset = 1.0
+
+    with pytest.raises(exc.InvalidArgumentError):
+        await focuser.set_focus(51.5)
+
+    focuser._eaf.move.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -102,3 +126,40 @@ async def test_set_focus_offset() -> None:
 
     assert focuser._focus_offset == 0.25
     focuser.set_focus.assert_awaited_once_with(1.0)
+
+
+@pytest.mark.asyncio
+async def test_fits_header_names_are_configurable() -> None:
+    focuser = EAFFocuser(
+        focus_header="CAMFOC",
+        focus_offset_header="CAMFOCOF",
+        temperature_header="CAMFTEMP",
+        backlash_header="CAMFBLSH",
+        backlash=60,
+    )
+    focuser._temperature = 18.5
+
+    hdr = await focuser.get_fits_header_before()
+
+    assert hdr["CAMFTEMP"].value == 18.5
+    assert hdr["CAMFBLSH"].value == 60
+    assert "FOC-TEMP" not in hdr and "FOC-BLSH" not in hdr
+
+
+@pytest.mark.asyncio
+async def test_fits_header_default_names() -> None:
+    focuser = EAFFocuser(backlash=60)
+    focuser._temperature = 18.5
+
+    hdr = await focuser.get_fits_header_before()
+
+    assert hdr["FOC-TEMP"].value == 18.5
+    assert hdr["FOC-BLSH"].value == 60
+
+
+def test_focus_header_names_reach_the_mixin() -> None:
+    """Needs a pyobs-core whose FocuserHeaderMixin takes focus_header/focus_offset_header."""
+    focuser = EAFFocuser(focus_header="CAMFOC", focus_offset_header="CAMFOCOF")
+
+    assert focuser._focus_header == "CAMFOC"
+    assert focuser._focus_offset_header == "CAMFOCOF"

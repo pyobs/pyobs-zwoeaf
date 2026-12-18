@@ -64,6 +64,14 @@ focuser:
   backlash: 0           # backlash compensation in steps
   direction: true       # motor direction (true = left rotation)
   sound: true           # beep when motion starts
+  step_to_mm: 0.004     # mm of travel per motor step, measure it for your mechanics
+  min_focus: 0          # lowest focus in mm accepted by set_focus, keep it clear of the stop
+  max_focus: 52.4       # highest focus in mm accepted by set_focus (default: max_steps * step_to_mm)
+  # FITS keyword names, change them if another focuser writes the same keywords
+  # focus_header: FOCUS
+  # focus_offset_header: FOCOFF
+  # temperature_header: FOC-TEMP
+  # backlash_header: FOC-BLSH
 ```
 
 ## CLI tool
